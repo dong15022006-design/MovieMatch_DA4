@@ -1,22 +1,38 @@
-from email.mime import text
-from sqlalchemy import text
-from app.queries import GET_MOVIE, GET_SIMILAR_MOVIES, SEARCH_MOVIES, GET_USER_BY_USERNAME, CREATE_USER, GET_USER_BY_EMAIL, UPDATE_PASSWORD
 from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from starlette.middleware.sessions import SessionMiddleware
+from fastapi.middleware.cors import CORSMiddleware
+import pandas as pd
 
 from app.database import get_db
-from app.queries import GET_MOVIE, GET_SIMILAR_MOVIES, SEARCH_MOVIES, GET_USER_BY_USERNAME, CREATE_USER
+from app.queries import (
+    GET_MOVIE, GET_SIMILAR_MOVIES, SEARCH_MOVIES,
+    GET_USER_BY_USERNAME, CREATE_USER,
+    GET_USER_BY_EMAIL, UPDATE_PASSWORD
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(title="MovieMatch")
-app.add_middleware(SessionMiddleware, secret_key="super-secret-key-change-me") # Khóa bảo mật session
+
+# Cấu hình CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Cấu hình Session
+app.add_middleware(SessionMiddleware, secret_key="super-secret-key-change-me")
+
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
@@ -30,7 +46,6 @@ def get_current_user(request: Request):
 def require_login(request: Request):
     user = request.session.get("user")
     if not user:
-        # Nếu chưa đăng nhập, chuyển hướng về trang login
         raise HTTPException(status_code=303, headers={"Location": "/login"})
     return user
 
@@ -42,7 +57,7 @@ def index(request: Request, q: str = "", db: Session = Depends(get_db), user: di
         movies = db.execute(SEARCH_MOVIES, {"pattern": f"%{q}%", "limit": 50}).mappings().all()
         is_search = True
     else:
-        # Nếu không tìm kiếm, lấy Top 10 phim hay nhất (rating > 4.0, nhiều lượt đánh giá)
+        # Nếu không tìm kiếm, lấy Top 10 phim hay nhất
         top_movies_query = text("""
             SELECT movie_id, title, genres, average_rating, rating_count
             FROM movies
@@ -62,7 +77,6 @@ def movie_detail(movie_id: int, request: Request, db: Session = Depends(get_db),
     if not movie:
         raise HTTPException(status_code=404, detail="Movie not found")
     similar_movies = db.execute(GET_SIMILAR_MOVIES, {"movie_id": movie_id, "limit": 20}).mappings().all()
-    # Biến user đã được lấy tự động từ require_login
     return templates.TemplateResponse(
         "recommendations.html", {"request": request, "movie": movie, "similar_movies": similar_movies, "user": user}
     )
@@ -87,7 +101,6 @@ def register_page(request: Request):
 
 @app.post("/register")
 def register_submit(request: Request, username: str = Form(...), email: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
-    # Kiểm tra username tồn tại
     existing = db.execute(GET_USER_BY_USERNAME, {"username": username}).mappings().first()
     if existing:
         return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": "Tên đăng nhập đã tồn tại!"})
@@ -107,6 +120,17 @@ def logout(request: Request):
     request.session.clear()
     return RedirectResponse(url="/", status_code=303)
 
+# --- ROUTE GUEST MODE (CHẾ ĐỘ KHÁCH) ---
+
+@app.get("/guest-login")
+def guest_login(request: Request):
+    request.session["user"] = {
+        "id": 0,
+        "username": "Khách (Guest)",
+        "email": "guest@moviematch.com"
+    }
+    return RedirectResponse(url="/", status_code=303)
+
 # --- CÁC ROUTE QUÊN MẬT KHẨU ---
 
 @app.get("/forgot-password", response_class=HTMLResponse)
@@ -115,15 +139,11 @@ def forgot_password_page(request: Request):
 
 @app.post("/forgot-password")
 def forgot_password_submit(request: Request, email: str = Form(...), db: Session = Depends(get_db)):
-    # Kiểm tra email có trong hệ thống không
     user = db.execute(GET_USER_BY_EMAIL, {"email": email}).mappings().first()
     if not user:
         return templates.TemplateResponse("forgot_password.html", {"request": request, "user": None, "error": "Email này chưa được đăng ký!", "success": None})
     
-    # Giả lập gửi mail thành công (thực tế sẽ gửi link chứa token)
     success_msg = f"Hệ thống đã xác nhận Gmail {email} tồn tại. Vui lòng bấm nút bên dưới để tiến hành đổi mật khẩu."
-    
-    # Trong đồ án demo, chúng ta truyền luôn email sang trang đổi mật khẩu để người dùng bấm vào
     return templates.TemplateResponse("forgot_password.html", {
         "request": request, "user": None, "error": None, 
         "success": success_msg, "reset_email": email
@@ -139,3 +159,27 @@ def reset_password_submit(request: Request, email: str = Form(...), new_password
     db.execute(UPDATE_PASSWORD, {"email": email, "password_hash": hashed_pwd})
     db.commit()
     return RedirectResponse(url="/login", status_code=303)
+
+# --- API RECOMMEND ---
+BASE_DIR = Path(__file__).resolve().parent.parent
+MOVIES_PATH = BASE_DIR / "data" / "movies_ready.csv"
+SIMILARITIES_PATH = BASE_DIR / "data" / "similarities_ready.csv"
+
+@app.get("/api/recommend/{movie_id}")
+async def api_recommend(movie_id: int, top_n: int = 5):
+    try:
+        movies_df = pd.read_csv(MOVIES_PATH)
+        movie = movies_df[movies_df['movie_id'] == movie_id]
+        if movie.empty:
+            raise HTTPException(status_code=404, detail="Không tìm thấy phim với ID này")
+        movie_title = movie.iloc[0]['title']
+        recommendations = movies_df[movies_df['movie_id'] != movie_id].nlargest(top_n, 'average_rating')[['movie_id', 'title', 'average_rating']]
+        result = recommendations.to_dict(orient='records')
+        return {
+            "status": "success",
+            "movie_id": movie_id,
+            "movie_title": movie_title,
+            "recommendations": result
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

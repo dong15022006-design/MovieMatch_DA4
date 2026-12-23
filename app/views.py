@@ -19,6 +19,22 @@ templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 PAGE_SIZE = 24
 
 
+def get_user(request):
+    return request.session.get("user")
+
+
+def require_login(request):
+    """Nếu chưa đăng nhập thì chuyển về /login."""
+    user = request.session.get("user")
+    if not user:
+        raise HTTPException(status_code=303, headers={"Location": "/login"})
+    return user
+
+
+def is_guest(user):
+    return user and user.get("id") == 0
+
+
 def favorite_owner(request):
     user = request.session.get("user")
     if user and user["id"]:
@@ -46,8 +62,13 @@ def favorite_token(request):
 @router.get("/")
 @router.get("/explore")
 def catalog_page(
-    request: Request, q: str = Query("", max_length=100), genre: str = "",
-    page: int = Query(1, ge=1), db: Session = Depends(get_db),
+    request: Request,
+    q: str = Query("", max_length=100),
+    genre: str = "",
+    page: int = Query(1, ge=1),
+    guest_blocked: int = 0,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_login),
 ):
     q = q.strip()
     path = request.url.path
@@ -70,9 +91,14 @@ def catalog_page(
     pages = max(1, math.ceil(len(matches) / PAGE_SIZE))
     page = min(page, pages)
     return render(
-        request, "index.html", active="home" if show_home else "explore", show_home=show_home,
-        q=q, genre=genre, genres=GENRES, page=page, pages=pages, count=len(matches), trending=ranked[:5],
-        movies=matches[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], favorites=favorites, token=favorite_token(request),
+        request, "index.html",
+        active="home" if show_home else "explore",
+        show_home=show_home,
+        q=q, genre=genre, genres=GENRES, page=page, pages=pages,
+        count=len(matches), trending=ranked[:5],
+        movies=matches[(page - 1) * PAGE_SIZE:page * PAGE_SIZE],
+        favorites=favorites, token=favorite_token(request),
+        guest_blocked=guest_blocked,
         page_url=lambda number: path + "?" + urlencode({**params, "page": number}),
         clear_search_url="/explore" + ("?" + urlencode({"genre": genre}) if genre else ""),
     )
@@ -80,9 +106,18 @@ def catalog_page(
 
 @router.post("/favorites/{movie_id}")
 def save_favorite(
-    request: Request, movie_id: int, action: str = Form(...), token: str = Form(...),
-    return_to: str = Form(""), db: Session = Depends(get_db),
+    request: Request,
+    movie_id: int,
+    action: str = Form(...),
+    token: str = Form(...),
+    return_to: str = Form(""),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_login),
 ):
+    # Khách không được thêm/xóa yêu thích
+    if is_guest(user):
+        return RedirectResponse(url="/?guest_blocked=1", status_code=303)
+
     if not token or not secrets.compare_digest(token.encode(), request.session.get("favorite_token", "").encode()):
         raise HTTPException(403, "Phiên làm việc đã hết hạn.")
     if action not in {"add", "remove"}:
@@ -107,7 +142,15 @@ def save_favorite(
 
 @router.get("/favorites")
 @router.get("/recommendations")
-def personal_movies(request: Request, db: Session = Depends(get_db)):
+def personal_movies(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_login),
+):
+    # Khách không được vào trang yêu thích / gợi ý
+    if is_guest(user):
+        return RedirectResponse(url="/?guest_blocked=1", status_code=303)
+
     path = request.url.path
     show_suggestions = path == "/recommendations"
     favorites = favorite_ids(request, db)
@@ -118,10 +161,11 @@ def personal_movies(request: Request, db: Session = Depends(get_db)):
     )
     movies = personalized(db, saved, catalog, limit=20, model_only=True) if show_suggestions else saved
     return render(
-        request, "personal_movies.html", active="suggestions" if show_suggestions else "favorites",
+        request, "personal_movies.html",
+        active="suggestions" if show_suggestions else "favorites",
         title="Gợi ý cho bạn" if show_suggestions else "Phim yêu thích",
-        show_suggestions=show_suggestions, has_favorites=bool(saved), movies=movies,
-        favorites=favorites, token=favorite_token(request), return_to=path,
+        show_suggestions=show_suggestions, has_favorites=bool(saved),
+        movies=movies, favorites=favorites, token=favorite_token(request), return_to=path,
     )
 
 
@@ -133,27 +177,43 @@ def find_movie(db, movie_id):
 
 
 @router.get("/movie/{movie_id}")
-def movie_detail(movie_id: int, request: Request, db: Session = Depends(get_db)):
+def movie_detail(
+    movie_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_login),
+):
+    # Chặn Khách xem chi tiết phim -> quay về trang chủ kèm thông báo
+    if is_guest(user):
+        return RedirectResponse(url="/?guest_blocked=1", status_code=303)
+
     movie = find_movie(db, movie_id)
     favorites = favorite_ids(request, db)
     similar = related_movies(db, movie)
     if not similar:
         similar = personalized(db, [movie], load_movies(db), limit=20)
     return render(
-        request, "recommendations.html", active="explore", movie=movie, similar_movies=similar,
+        request, "recommendations.html",
+        active="explore", movie=movie, similar_movies=similar,
         is_favorite=movie_id in favorites, token=favorite_token(request),
     )
 
 
 @router.get("/api/recommend/{movie_id}")
-def api_recommend(movie_id: int, top_n: int = Query(5, ge=1, le=100), db: Session = Depends(get_db)):
+def api_recommend(
+    movie_id: int,
+    top_n: int = Query(5, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
     movie = find_movie(db, movie_id)
     recommendations = related_movies(db, movie, top_n)
     if not recommendations:
         recommendations = personalized(db, [movie], load_movies(db), limit=top_n)
     fields = ("movie_id", "title", "average_rating")
     return {
-        "status": "success", "movie_id": movie_id, "movie_title": movie["title"],
+        "status": "success",
+        "movie_id": movie_id,
+        "movie_title": movie["title"],
         "recommendations": [{field: candidate[field] for field in fields} for candidate in recommendations],
     }
 

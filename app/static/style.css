@@ -139,3 +139,9 @@ img[hidden] { display: none; }
 @media (max-width: 470px) {
     .poster-favorite button { width: 32px; height: 32px; }
 }
+
+.card-link.guest-disabled {
+    cursor: not-allowed;
+    pointer-events: none;
+    opacity: 0.85;
+}

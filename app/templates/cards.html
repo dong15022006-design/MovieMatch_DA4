@@ -6,20 +6,30 @@
 {% endmacro %}
 
 {% macro grid(movies, favorites=(), token=none, return_to="", card_ids=false) %}
+    {% set is_guest = user and user.id == 0 %}
     <div class="poster-grid">
         {% for movie in movies %}
         {% set card_id = 'phim-' ~ movie.movie_id %}
         {% set is_favorite = movie.movie_id in favorites %}
         <article class="card"{% if card_ids %} id="{{ card_id }}"{% endif %}>
-            <a href="/movie/{{ movie.movie_id }}" class="card-link">
+            {% if not is_guest %}
+                <a href="/movie/{{ movie.movie_id }}" class="card-link">
+            {% else %}
+                <div class="card-link guest-disabled" title="Đăng nhập để xem chi tiết">
+            {% endif %}
                 <div class="card-image">
                     {{ poster(movie) }}
                     {% if movie.rating_count %}<span class="score">★ {{ "%.1f"|format(movie.average_rating) }}</span>{% endif %}
                 </div>
                 <h3>{{ movie.name }}</h3>
                 <p>{{ [movie.year, movie.genres_vi[0]]|select|join(' · ') }}</p>
-            </a>
-            {% if token %}
+            {% if not is_guest %}
+                </a>
+            {% else %}
+                </div>
+            {% endif %}
+
+            {% if token and not is_guest %}
             <form class="poster-favorite" action="/favorites/{{ movie.movie_id }}" method="post">
                 <input type="hidden" name="token" value="{{ token }}">
                 <input type="hidden" name="return_to" value="{{ return_to ~ '#' ~ card_id if card_ids else return_to }}">

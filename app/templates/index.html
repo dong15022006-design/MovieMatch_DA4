@@ -3,6 +3,13 @@
 {% block title %}{{ 'MovieMatch | Trang chủ' if show_home else 'Khám phá | MovieMatch' }}{% endblock %}
 {% block content %}
 {% set current_page = page_url(page) %}
+
+{% if guest_blocked %}
+<div style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; padding: 12px 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid rgba(239, 68, 68, 0.3);">
+    ⚠️ Bạn đang ở chế độ Khách. Vui lòng đăng nhập để xem chi tiết và nhận gợi ý phim!
+</div>
+{% endif %}
+
 <div class="catalog-layout">
     <section class="catalog" aria-labelledby="catalog-title">
         <div class="section-heading">

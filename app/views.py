@@ -23,8 +23,7 @@ def get_user(request):
     return request.session.get("user")
 
 
-def require_login(request):
-    """Nếu chưa đăng nhập thì chuyển về /login."""
+def require_login(request: Request):
     user = request.session.get("user")
     if not user:
         raise HTTPException(status_code=303, headers={"Location": "/login"})

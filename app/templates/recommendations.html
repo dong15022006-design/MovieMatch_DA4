@@ -1,34 +1,28 @@
 {% extends "base.html" %}
-
-{% block title %}Gợi ý phim - {{ movie.title }}{% endblock %}
-
+{% from "cards.html" import grid, poster %}
+{% block title %}{{ movie.name }} | MovieMatch{% endblock %}
 {% block content %}
-    <div class="movie-detail-header">
-        <h2>{{ movie.title }}</h2>
-        <p>Thể loại: {{ movie.genres }}</p>
-        <p>Đánh giá: ⭐ {{ "%.2f"|format(movie.average_rating) }} / 5 (từ {{ movie.rating_count }} người dùng)</p>
-    </div>
-
-    <hr>
-
-    <h3>20 bộ phim tương tự dành cho bạn</h3>
-    
-    {% if similar_movies %}
-        <div class="movie-grid">
-            {% for sim in similar_movies %}
-                <a href="/movie/{{ sim.movie_id }}" class="movie-card">
-                    <h3>{{ sim.title }}</h3>
-                    <p class="genres">{{ sim.genres }}</p>
-                    <div class="rating-info">
-                        <span>⭐ {{ "%.1f"|format(sim.average_rating) }}</span>
-                    </div>
-                    <div class="similarity-badge">
-                        Độ tương đồng: {{ "%.3f"|format(sim.similarity) }}
-                    </div>
-                </a>
-            {% endfor %}
+<article class="movie-detail">
+    {% if movie.backdrop %}<img class="hero-backdrop" src="{{ movie.backdrop }}" alt="">{% endif %}
+    <div class="detail-content">
+        {{ poster(movie) }}
+        <div>
+            <a class="back-link" href="/explore">‹ Khám phá phim</a>
+            <h1>{{ movie.name }}</h1>
+            <p class="hero-meta">{% if movie.rating_count %}<strong>★ {{ "%.1f"|format(movie.average_rating) }}/5</strong>{% endif %}{% if movie.year %}<span>{{ movie.year }}</span>{% endif %}<span>{{ movie.genres_vi|join(' · ') }}</span></p>
+            {% if movie.overview %}<p class="detail-summary" lang="en">{{ movie.overview }}</p>{% endif %}
+            <form action="/favorites/{{ movie.movie_id }}" method="post" class="save-form">
+                <input type="hidden" name="token" value="{{ token }}">
+                <button class="button {{ 'secondary' if is_favorite else 'primary' }}" name="action" value="{{ 'remove' if is_favorite else 'add' }}">
+                    <span aria-hidden="true">{{ '♥' if is_favorite else '♡' }}</span>
+                    {{ 'Bỏ yêu thích' if is_favorite else 'Thêm vào yêu thích' }}
+                </button>
+            </form>
         </div>
-    {% else %}
-        <p>Rất tiếc, chưa có đủ dữ liệu để gợi ý cho bộ phim này.</p>
-    {% endif %}
+    </div>
+</article>
+<section class="subpage">
+    <div class="section-heading"><h2>Phim tương tự</h2></div>
+    {% if similar_movies %}{{ grid(similar_movies) }}{% else %}<p class="empty">Chưa có gợi ý cho phim này.</p>{% endif %}
+</section>
 {% endblock %}

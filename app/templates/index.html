@@ -1,55 +1,34 @@
 {% extends "base.html" %}
-{% block title %}Trang chủ - MovieMatch{% endblock %}
+{% from "cards.html" import grid, poster, pager %}
+{% block title %}{{ 'MovieMatch | Trang chủ' if show_home else 'Khám phá | MovieMatch' }}{% endblock %}
 {% block content %}
-
-    {% if not is_search %}
-        <div class="hero">
-            <h2>Khám phá điện ảnh cùng MovieMatch</h2>
-            <p>Hệ thống gợi ý phim thông minh dựa trên AI Collaborative Filtering.</p>
+{% set current_page = page_url(page) %}
+<div class="catalog-layout">
+    <section class="catalog" aria-labelledby="catalog-title">
+        <div class="section-heading">
+            <h1 id="catalog-title">{{ 'Phim phổ biến' if show_home else ('Kết quả tìm kiếm' if q else 'Khám phá phim') }}</h1>
+            <span>{{ '{:,}'.format(count).replace(',', '.') }} phim</span>
         </div>
-        
-        <h3 style="color: var(--text-primary); margin-bottom: 20px; font-size: 24px;">🔥 Phim Nổi Bật Nhất</h3>
-        <div class="movie-grid">
-            {% for movie in movies %}
-                <div class="movie-card">
-                    <div class="movie-card-content">
-                        <h3>{{ movie.title }}</h3>
-                        <p class="genres">{{ movie.genres }}</p>
-                        <div class="rating-info">
-                            <span>⭐ {{ "%.1f"|format(movie.average_rating) }}</span>
-                            <span>({{ movie.rating_count }} lượt)</span>
-                        </div>
-                    </div>
-                    <!-- Nút này chỉ hiện khi hover -->
-                    <div class="movie-card-overlay">
-                        <a href="/movie/{{ movie.movie_id }}" class="btn-view">Xem gợi ý 🍿</a>
-                    </div>
-                </div>
-            {% endfor %}
-        </div>
-    {% else %}
-        <h2 style="margin-bottom: 20px;">Kết quả cho: "{{ q }}"</h2>
-        {% if movies %}
-            <div class="movie-grid">
-                {% for movie in movies %}
-                    <div class="movie-card">
-                        <div class="movie-card-content">
-                            <h3>{{ movie.title }}</h3>
-                            <p class="genres">{{ movie.genres }}</p>
-                            <div class="rating-info">
-                                <span>⭐ {{ "%.1f"|format(movie.average_rating) }}</span>
-                                <span>({{ movie.rating_count }} lượt)</span>
-                            </div>
-                        </div>
-                        <div class="movie-card-overlay">
-                            <a href="/movie/{{ movie.movie_id }}" class="btn-view">Xem gợi ý 🍿</a>
-                        </div>
-                    </div>
-                {% endfor %}
-            </div>
-        {% else %}
-            <p style="color: var(--text-secondary);">Không tìm thấy bộ phim nào phù hợp với từ khóa "{{ q }}".</p>
+        {% if not show_home %}
+        <form class="filters" action="/explore" method="get">
+            {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+            <label>Thể loại<select name="genre"><option value="">Tất cả thể loại</option>{% for key, label in genres.items() %}<option value="{{ key }}" {% if genre == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+            <button class="button primary" type="submit">Lọc phim</button>
+        </form>
+        {% if q %}<p class="query-note">Từ khóa “{{ q }}” <a href="{{ clear_search_url }}">Xóa tìm kiếm</a></p>{% endif %}
         {% endif %}
+        {% if movies %}{{ grid(movies, favorites, token, current_page, card_ids=true) }}{% else %}<p class="empty">Không tìm thấy phim phù hợp.</p>{% endif %}
+        {{ pager(page, pages, page_url) }}
+    </section>
+    {% if trending %}
+    <aside class="ranking">
+        <div class="section-heading"><h2>Top thịnh hành</h2></div>
+        <ol>
+            {% for movie in trending %}
+            <li><a href="/movie/{{ movie.movie_id }}"><span class="rank">{{ '%02d'|format(loop.index) }}</span>{{ poster(movie) }}<span><strong>{{ movie.name }}</strong><small>{{ movie.year or '' }}{% if movie.rating_count %} · <b>★ {{ "%.1f"|format(movie.average_rating) }}</b>{% endif %}</small></span></a></li>
+            {% endfor %}
+        </ol>
+    </aside>
     {% endif %}
-
+</div>
 {% endblock %}

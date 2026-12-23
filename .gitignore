@@ -8,3 +8,8 @@ data/*.csv
 data/*.zip
 data/ml-latest-small/
 !data/.gitkeep
+.venv-local/
+data/*.sqlite3
+data/.session-key
+data/local-uvicorn*.out
+data/local-uvicorn*.err

@@ -1,39 +1,35 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}MovieMatch{% endblock %}</title>
     <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/artwork.js" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
-    <header>
-        <div class="container" style="display: flex; justify-content: space-between; align-items: center;">
-            <h1><a href="/">🎬 MovieMatch</a></h1>
-            
-            <form action="/" method="get" class="search-form" style="margin: 0; flex: 1; max-width: 400px;">
-                <input type="text" name="q" placeholder="Nhập tên phim..." value="{{ q|default('') }}" required>
-                <button type="submit">Tìm kiếm</button>
+    <header class="site-header">
+        <div class="wrap masthead">
+            <a href="/" class="brand"><span class="logo" aria-hidden="true">▶</span>Movie<span>Match</span></a>
+            <form action="/explore" method="get" class="search" role="search">
+                <input type="search" name="q" value="{{ q|default('') }}" placeholder="Tìm tên phim..." aria-label="Tìm tên phim">
+                <button aria-label="Tìm kiếm" type="submit">⌕</button>
             </form>
-            
-            <div class="auth-links">
-                {% if user %}
-                    <span>Chào, <b>{{ user.username }}</b>!</span>
-                    <a href="/logout" class="btn-auth">Đăng xuất</a>
-                {% else %}
-                    <a href="/login" class="btn-auth">Đăng nhập</a>
-                    <a href="/register" class="btn-auth btn-register">Đăng ký</a>
-                {% endif %}
-            </div>
+            {% if user %}<a class="account" href="/logout" title="{{ user.username }}">Đăng xuất</a>
+            {% else %}<a class="account" href="/login">Đăng nhập</a>{% endif %}
+        </div>
+        <div class="nav-band">
+            <nav class="wrap nav" aria-label="Điều hướng chính">
+                {% for key, url, label in [('home','/','Trang chủ'),('explore','/explore','Khám phá'),('favorites','/favorites','Phim yêu thích'),('suggestions','/recommendations','Gợi ý')] %}
+                    <a href="{{ url }}" {% if active == key %}aria-current="page"{% endif %}>{{ label }}</a>
+                {% endfor %}
+            </nav>
         </div>
     </header>
-
-    <main class="container">
-        {% block content %}{% endblock %}
-    </main>
-
-    <footer class="container">
-        <p>Đồ án 4 - Hệ thống gợi ý phim MovieMatch</p>
+    <main class="wrap">{% block content %}{% endblock %}</main>
+    <footer class="wrap site-footer">
+        <a href="/" class="brand">Movie<span>Match</span></a>
+        <p>Điểm đánh giá từ MovieLens. Hình ảnh và thông tin phim từ <a href="https://www.themoviedb.org/">TMDB</a>. MovieMatch không được TMDB tài trợ hoặc chứng thực.</p>
     </footer>
 </body>
 </html>

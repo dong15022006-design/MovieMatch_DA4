@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "cards.html" import grid %}
+{% block title %}{{ title }} | MovieMatch{% endblock %}
+{% block content %}
+<section class="subpage" aria-labelledby="personal-title">
+    <div class="section-heading">
+        <h1 id="personal-title">{{ title }}</h1>
+        {% if movies %}<span>{{ movies|length }} phim</span>{% endif %}
+    </div>
+    {% if movies %}
+        {{ grid(movies, favorites, token, return_to) }}
+    {% else %}
+        <div class="empty">
+            {% if not show_suggestions %}
+                <p>Bấm ♥ trên poster để lưu phim yêu thích.</p>
+            {% elif has_favorites %}
+                <p>Mô hình chưa tìm được phim tương tự. Hãy thử thêm phim yêu thích khác.</p>
+            {% else %}
+                <p>Thả tim phim bạn thích để nhận gợi ý từ mô hình.</p>
+            {% endif %}
+            <a class="button primary" href="/explore">Khám phá phim</a>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

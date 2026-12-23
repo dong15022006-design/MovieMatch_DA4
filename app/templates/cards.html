@@ -1,0 +1,48 @@
+{% macro poster(movie) %}
+    <span class="artwork">
+        <span class="fallback" aria-hidden="true"><span>▶</span>{{ movie.name }}</span>
+        {% if movie.poster %}<img src="{{ movie.poster }}" alt="" width="342" height="513" loading="lazy" decoding="async">{% endif %}
+    </span>
+{% endmacro %}
+
+{% macro grid(movies, favorites=(), token=none, return_to="", card_ids=false) %}
+    <div class="poster-grid">
+        {% for movie in movies %}
+        {% set card_id = 'phim-' ~ movie.movie_id %}
+        {% set is_favorite = movie.movie_id in favorites %}
+        <article class="card"{% if card_ids %} id="{{ card_id }}"{% endif %}>
+            <a href="/movie/{{ movie.movie_id }}" class="card-link">
+                <div class="card-image">
+                    {{ poster(movie) }}
+                    {% if movie.rating_count %}<span class="score">★ {{ "%.1f"|format(movie.average_rating) }}</span>{% endif %}
+                </div>
+                <h3>{{ movie.name }}</h3>
+                <p>{{ [movie.year, movie.genres_vi[0]]|select|join(' · ') }}</p>
+            </a>
+            {% if token %}
+            <form class="poster-favorite" action="/favorites/{{ movie.movie_id }}" method="post">
+                <input type="hidden" name="token" value="{{ token }}">
+                <input type="hidden" name="return_to" value="{{ return_to ~ '#' ~ card_id if card_ids else return_to }}">
+                <button type="submit" name="action" value="{{ 'remove' if is_favorite else 'add' }}"
+                        aria-label="Yêu thích {{ movie.name }}" aria-pressed="{{ 'true' if is_favorite else 'false' }}"
+                        title="{{ 'Bỏ yêu thích' if is_favorite else 'Thêm vào yêu thích' }}">
+                    <span aria-hidden="true">{{ '♥' if is_favorite else '♡' }}</span>
+                </button>
+            </form>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </div>
+{% endmacro %}
+
+{% macro pager(page, pages, page_url) %}
+    {% if pages > 1 %}
+    <nav class="pagination" aria-label="Phân trang">
+        {% if page > 1 %}<a href="{{ page_url(page - 1) }}">‹ Trước</a>{% endif %}
+        {% for number in range([1, page - 2]|max, [pages, page + 2]|min + 1) %}
+            <a href="{{ page_url(number) }}" {% if page == number %}aria-current="page"{% endif %}>{{ number }}</a>
+        {% endfor %}
+        {% if page < pages %}<a href="{{ page_url(page + 1) }}">Sau ›</a>{% endif %}
+    </nav>
+    {% endif %}
+{% endmacro %}

@@ -1,87 +1,57 @@
+import os
+import secrets
+from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Form
+
+from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
-from sqlalchemy import text
-from sqlalchemy.orm import Session
 from passlib.context import CryptContext
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
-from fastapi.middleware.cors import CORSMiddleware
-import pandas as pd
 
-from app.database import get_db
-from app.queries import (
-    GET_MOVIE, GET_SIMILAR_MOVIES, SEARCH_MOVIES,
-    GET_USER_BY_USERNAME, CREATE_USER,
-    GET_USER_BY_EMAIL, UPDATE_PASSWORD
-)
+from app.database import get_db, initialize
+from app.queries import CREATE_USER, GET_USER_BY_EMAIL, GET_USER_BY_USERNAME, UPDATE_PASSWORD
+from app.views import router, templates
 
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="MovieMatch")
 
-# Cấu hình CORS
+def session_key():
+    configured = os.getenv("SESSION_SECRET")
+    if configured:
+        return configured
+    path = BASE_DIR.parent / "data" / ".session-key"
+    path.parent.mkdir(exist_ok=True)
+    try:
+        with path.open("x", encoding="ascii") as output:
+            output.write(secrets.token_urlsafe(48))
+    except FileExistsError:
+        pass
+    return path.read_text(encoding="ascii")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    initialize()
+    yield
+
+
+app = FastAPI(title="MovieMatch", lifespan=lifespan)
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    SessionMiddleware, secret_key=session_key(),
+    https_only=os.getenv("APP_ENV") == "production",
 )
-
-# Cấu hình Session
-app.add_middleware(SessionMiddleware, secret_key="super-secret-key-change-me")
-
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
-templates = Jinja2Templates(directory=BASE_DIR / "templates")
+app.include_router(router)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# Hàm kiểm tra đăng nhập
+
 def get_current_user(request: Request):
     return request.session.get("user")
 
-# Hàm kiểm tra và chặn truy cập nếu chưa đăng nhập
-def require_login(request: Request):
-    user = request.session.get("user")
-    if not user:
-        raise HTTPException(status_code=303, headers={"Location": "/login"})
-    return user
-
-@app.get("/", response_class=HTMLResponse)
-def index(request: Request, q: str = "", db: Session = Depends(get_db), user: dict = Depends(require_login)):
-    movies = []
-    is_search = False
-    if q:
-        movies = db.execute(SEARCH_MOVIES, {"pattern": f"%{q}%", "limit": 50}).mappings().all()
-        is_search = True
-    else:
-        # Nếu không tìm kiếm, lấy Top 10 phim hay nhất
-        top_movies_query = text("""
-            SELECT movie_id, title, genres, average_rating, rating_count
-            FROM movies
-            WHERE average_rating >= 4.2 AND rating_count > 100
-            ORDER BY rating_count DESC
-            LIMIT 10
-        """)
-        movies = db.execute(top_movies_query).mappings().all()
-        
-    return templates.TemplateResponse(
-        "index.html", {"request": request, "movies": movies, "q": q, "user": user, "is_search": is_search}
-    )
-
-@app.get("/movie/{movie_id}", response_class=HTMLResponse)
-def movie_detail(movie_id: int, request: Request, db: Session = Depends(get_db), user: dict = Depends(require_login)):
-    movie = db.execute(GET_MOVIE, {"movie_id": movie_id}).mappings().first()
-    if not movie:
-        raise HTTPException(status_code=404, detail="Movie not found")
-    similar_movies = db.execute(GET_SIMILAR_MOVIES, {"movie_id": movie_id, "limit": 20}).mappings().all()
-    return templates.TemplateResponse(
-        "recommendations.html", {"request": request, "movie": movie, "similar_movies": similar_movies, "user": user}
-    )
-
-# --- CÁC ROUTE ĐĂNG NHẬP / ĐĂNG KÝ ---
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
@@ -104,15 +74,15 @@ def register_submit(request: Request, username: str = Form(...), email: str = Fo
     existing = db.execute(GET_USER_BY_USERNAME, {"username": username}).mappings().first()
     if existing:
         return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": "Tên đăng nhập đã tồn tại!"})
-    
+
     hashed_pwd = pwd_context.hash(password)
     try:
         db.execute(CREATE_USER, {"username": username, "email": email, "password_hash": hashed_pwd})
         db.commit()
-    except Exception:
+    except IntegrityError:
         db.rollback()
         return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": "Email đã được sử dụng!"})
-    
+
     return RedirectResponse(url="/login", status_code=303)
 
 @app.get("/logout")
@@ -142,10 +112,10 @@ def forgot_password_submit(request: Request, email: str = Form(...), db: Session
     user = db.execute(GET_USER_BY_EMAIL, {"email": email}).mappings().first()
     if not user:
         return templates.TemplateResponse("forgot_password.html", {"request": request, "user": None, "error": "Email này chưa được đăng ký!", "success": None})
-    
+
     success_msg = f"Hệ thống đã xác nhận Gmail {email} tồn tại. Vui lòng bấm nút bên dưới để tiến hành đổi mật khẩu."
     return templates.TemplateResponse("forgot_password.html", {
-        "request": request, "user": None, "error": None, 
+        "request": request, "user": None, "error": None,
         "success": success_msg, "reset_email": email
     })
 
@@ -159,27 +129,3 @@ def reset_password_submit(request: Request, email: str = Form(...), new_password
     db.execute(UPDATE_PASSWORD, {"email": email, "password_hash": hashed_pwd})
     db.commit()
     return RedirectResponse(url="/login", status_code=303)
-
-# --- API RECOMMEND ---
-BASE_DIR = Path(__file__).resolve().parent.parent
-MOVIES_PATH = BASE_DIR / "data" / "movies_ready.csv"
-SIMILARITIES_PATH = BASE_DIR / "data" / "similarities_ready.csv"
-
-@app.get("/api/recommend/{movie_id}")
-async def api_recommend(movie_id: int, top_n: int = 5):
-    try:
-        movies_df = pd.read_csv(MOVIES_PATH)
-        movie = movies_df[movies_df['movie_id'] == movie_id]
-        if movie.empty:
-            raise HTTPException(status_code=404, detail="Không tìm thấy phim với ID này")
-        movie_title = movie.iloc[0]['title']
-        recommendations = movies_df[movies_df['movie_id'] != movie_id].nlargest(top_n, 'average_rating')[['movie_id', 'title', 'average_rating']]
-        result = recommendations.to_dict(orient='records')
-        return {
-            "status": "success",
-            "movie_id": movie_id,
-            "movie_title": movie_title,
-            "recommendations": result
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
